@@ -259,7 +259,10 @@ details summary{cursor:pointer;font-weight:700;color:var(--gold);min-height:44px
       <div id="pickArea"></div>
     </div>
     <div class="done" id="doneList"></div>
-    <div class="two" style="margin-top:14px">
+    <p id="sync" style="margin:10px 0 0;font-size:13px;color:var(--mute)"></p>
+    <label class="l" for="pin" style="margin-top:16px">진행자 PIN (결과 공개는 진행자만)</label>
+    <input type="password" id="pin" inputmode="numeric" autocomplete="off" placeholder="진행자만 입력" style="width:100%;font:16px 'Noto Sans KR';color:var(--ink);background:var(--navy);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;min-height:46px">
+    <div class="two" style="margin-top:10px">
       <button class="btn gold" id="reveal">결과 공개</button>
       <button class="btn" id="hide">결과 숨기기</button>
     </div>
@@ -267,6 +270,7 @@ details summary{cursor:pointer;font-weight:700;color:var(--gold);min-height:44px
   </div>
 
   <details style="margin-top:16px"><summary>진행자 메뉴 · 참가자 이름 · 기록 초기화</summary>
+    <p class="rule">이름 저장과 기록 삭제는 <b>마음 선택 탭의 진행자 PIN</b>을 먼저 입력해야 해요. 이름은 구글 시트 ‘참가자’ 탭에서 직접 고쳐도 돼요.</p>
     <label class="l">참가자 이름 (확정되면 바꿔 주세요)</label>
     <div class="hostgrid" id="nameEdit"></div>
     <button class="btn gold" id="nSave" style="width:100%">이름 저장</button>
@@ -280,17 +284,45 @@ details summary{cursor:pointer;font-weight:700;color:var(--gold);min-height:44px
 
 <footer style="text-align:center;padding:26px 18px 40px;color:var(--mute);font-size:14px">나솔벙3 · 다시 시작하는 인생, 함께라서 더 즐겁습니다 💖</footer>
 <div class="toast" id="toast"></div>
-
 <script>
+/* ★ 구글 시트 저장소 주소: Apps Script 웹 앱 URL을 따옴표 안에 붙여넣으세요 ★ */
+const API="https://script.google.com/macros/s/AKfycbyjQbdhEtO7Nr0u8GJWBpP0_iYQQkEFq70EYQxewQYP1xQ56Aq2i8_p-GT5gYnR58k/exec";
 {
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const K="nsb3-";
+const K="nsb3s-";
 const load=(k,d)=>{try{const v=localStorage.getItem(K+k);return v?JSON.parse(v):d}catch(e){return d}};
 const save=(k,v)=>{try{localStorage.setItem(K+k,JSON.stringify(v))}catch(e){}};
-const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2000)};
+const toast=m=>{const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2200)};
 const confirm2=(b,label,fn)=>{if(b.dataset.c){delete b.dataset.c;b.textContent=label;fn()}else{b.dataset.c=1;b.textContent="한 번 더 누르면 실행";setTimeout(()=>{if(b.dataset.c){delete b.dataset.c;b.textContent=label}},2500)}};
 const hs=s=>{let h=20261211;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h};
+const N=8;
+const REMOTE=/^https:\/\/script\.google\.com\//.test(API);
+
+/* ===== 저장소: 구글 시트(공용) 또는 이 폰(임시) ===== */
+const local={
+  names:()=>load("names",Array.from({length:N},(_,i)=>`참가자${i+1}`)),
+  votes:()=>load("votes",{first:{},final:{}}),
+  types:()=>load("types",{}),
+  pin:()=>load("pin","0000")
+};
+const store={
+  async state(){
+    if(!REMOTE){const v=local.votes();return {names:local.names(),done:{first:Object.keys(v.first).map(Number),final:Object.keys(v.final).map(Number)},types:local.types()}}
+    const r=await fetch(API+"?a=state&t="+Date.now()).then(x=>x.json());if(!r.ok)throw r;return r},
+  async result(pin){
+    if(!REMOTE){if(pin!==local.pin())return {ok:false,err:"pin"};return {ok:true,votes:local.votes()}}
+    return fetch(API+"?a=result&pin="+encodeURIComponent(pin)+"&t="+Date.now()).then(x=>x.json())},
+  async post(d){
+    if(!REMOTE){
+      if(d.a==="vote"){const v=local.votes();if(v[d.round][d.voter]!==undefined)return {ok:false,err:"dup"};v[d.round][d.voter]=d.target;save("votes",v);return {ok:true}}
+      if(d.a==="type"){const t=local.types();t[d.who]=d.type;save("types",t);return {ok:true}}
+      if(d.pin!==local.pin())return {ok:false,err:"pin"};
+      if(d.a==="names"){save("names",d.names);return {ok:true}}
+      if(d.a==="reset"){if(d.what==="type")save("types",{});else{const v=local.votes();v[d.what]={};save("votes",v)}return {ok:true}}
+    }
+    return fetch(API,{method:"POST",body:JSON.stringify(d)}).then(x=>x.json())}
+};
 
 /* ===== 메뉴 ===== */
 const M1=["김치어묵탕","김치만두탕","순두부탕","만두계란탕","우동","뚝배기김치우동","가락국수","콩나물김치죽","은행구이","번데기탕","소떡소떡","피카츄돈까스"];
@@ -299,24 +331,35 @@ $("#m1").innerHTML=M1.map(m=>`<li>${m}</li>`).join("");
 $("#m2").innerHTML=M2.map(m=>`<li>${m}</li>`).join("");
 const MENU=[...M1,...M2];
 
-/* ===== 참가자 ===== */
-const N=8;
-let names=load("names",Array.from({length:N},(_,i)=>`참가자${i+1}`));
+/* ===== 상태 ===== */
+let names=local.names(),done={first:[],final:[]},tRes={},votesRes=null,round="first",sel=null,busy=false;
 const EMO=["🍺","🍶","🥟","🍜","🍢","🌶️","🧀","🍥"];
 const renderNames=()=>{
   $("#names").innerHTML=names.map((n,i)=>`<span><i>${EMO[i]}</i>${esc(n)}</span>`).join("");
   $("#cnt").textContent=N+"명";
   const o='<option value="">이름 선택</option>'+names.map((n,i)=>`<option value="${i}">${esc(n)}</option>`).join("");
   $$(".nsel").forEach(s=>{const v=s.value;s.innerHTML=o;s.value=v});
-  $("#nameEdit").innerHTML=names.map((n,i)=>`<input type="text" maxlength="12" aria-label="참가자 ${i+1} 이름" value="${esc(n)}">`).join("");
+  if(!$("#nameEdit").contains(document.activeElement))$("#nameEdit").innerHTML=names.map((n,i)=>`<input type="text" maxlength="12" aria-label="참가자 ${i+1} 이름" value="${esc(n)}">`).join("");
+};
+const syncMsg=(t)=>{$("#sync").textContent=t};
+const refresh=async(quiet)=>{
+  try{const s=await store.state();
+    if(s.names&&s.names.length===N)names=s.names.map((n,i)=>String(n||"").trim()||`참가자${i+1}`);
+    done=s.done||done;tRes=s.types||{};
+    renderNames();renderType();renderPick();
+    syncMsg(REMOTE?`☁️ 구글 시트와 연결됨 · ${new Date().toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit",second:"2-digit"})} 업데이트`:"⚠️ 저장소 미연결: 선택이 이 폰에만 저장돼요 (진행자 폰 한 대로 진행)");
+  }catch(e){if(!quiet)toast("저장소 연결이 잠시 불안정해요");syncMsg("⚠️ 저장소 연결 실패 · 잠시 후 다시 시도해요")}
 };
 renderNames();
-$("#nSave").onclick=()=>{const v=$$("#nameEdit input").map((x,i)=>x.value.trim()||`참가자${i+1}`);
+$("#nSave").onclick=async()=>{
+  const v=$$("#nameEdit input").map((x,i)=>x.value.trim()||`참가자${i+1}`);
   if(new Set(v).size!==v.length){toast("이름이 겹치지 않게 적어주세요");return}
-  names=v;save("names",names);renderNames();renderType();renderPick();toast("참가자 이름 저장 완료")};
+  const r=await store.post({a:"names",pin:$("#pin").value,names:v}).catch(()=>({ok:false}));
+  if(!r.ok){toast(r.err==="pin"?"진행자 PIN이 맞지 않아요":"저장에 실패했어요");return}
+  toast("참가자 이름 저장 완료");refresh(true)};
 
 /* ===== 탭 / 바로가기 ===== */
-const openTab=t=>{$$(".tabs button").forEach(x=>x.setAttribute("aria-selected",x.dataset.t===t));$$(".pane").forEach(p=>p.classList.toggle("on",p.id==="p-"+t))};
+const openTab=t=>{$$(".tabs button").forEach(x=>x.setAttribute("aria-selected",x.dataset.t===t));$$(".pane").forEach(p=>p.classList.toggle("on",p.id==="p-"+t));if(t==="pick"||t==="type")refresh(true)};
 $$(".tabs button").forEach(b=>b.onclick=()=>openTab(b.dataset.t));
 $$("[data-go]").forEach(b=>b.onclick=()=>{openTab(b.dataset.go);$("#play").scrollIntoView({behavior:"smooth"})});
 
@@ -367,10 +410,9 @@ const TT=[
  {n:"다정 힐링형",e:"🌷",d:"함께 있으면 편안해지는 사람. 배려가 몸에 밴 썸의 정석.",m:"분위기를 띄워주는 메이커형",w:"상대 잔 비기 전에 채워주기",f:"김치어묵탕"},
  {n:"분위기 메이커형",e:"🎉",d:"당신이 있는 테이블은 늘 웃음꽃! 자연스럽게 사람이 모여요.",m:"묵묵히 챙겨주는 츤데레형",w:"게임 벌칙으로 은근슬쩍 러브샷",f:"소떡소떡"}
 ];
-let tRes=load("types",{}),ti=0,tPts=[0,0,0,0],tWho="";
-const renderType=()=>{const rows=names.map((n,i)=>tRes[i]!=null?`<li><span>${esc(n)}</span><b>${TT[tRes[i]].e} ${TT[tRes[i]].n}</b></li>`:"").join("");
+let ti=0,tPts=[0,0,0,0],tWho=0;
+const renderType=()=>{const rows=names.map((n,i)=>tRes[i]!=null&&TT[tRes[i]]?`<li><span>${esc(n)}</span><b>${TT[tRes[i]].e} ${TT[tRes[i]].n}</b></li>`:"").join("");
   $("#tList").innerHTML=rows||'<li style="color:var(--mute)">아직 결과가 없어요</li>'};
-renderType();
 const tShow=()=>{
   if(ti>=TQ.length)return tEnd();
   $("#tNo").textContent=`${ti+1} / ${TQ.length}`;$("#tBar").style.width=(ti/TQ.length*100)+"%";
@@ -380,7 +422,8 @@ const tShow=()=>{
 };
 const tEnd=()=>{
   const max=Math.max(...tPts),cands=tPts.map((v,i)=>v===max?i:-1).filter(i=>i>=0),r=cands[hs(names[tWho])%cands.length],T=TT[r];
-  tRes[tWho]=r;save("types",tRes);renderType();$("#tBar").style.width="100%";
+  tRes[tWho]=r;renderType();$("#tBar").style.width="100%";
+  store.post({a:"type",who:tWho,type:r,label:T.n}).then(()=>refresh(true)).catch(()=>toast("결과 저장이 잠시 실패했어요"));
   $("#tBody").innerHTML=`<div class="res"><div style="font-size:48px">${T.e}</div><p style="margin:0;color:var(--mute)">${esc(names[tWho])}님의 썸 유형</p><div class="big">${T.n}</div><p>${T.d}</p>
   <div class="fgrid"><div><small>찰떡 썸상대</small><b>${T.m}</b></div><div><small>썸 필살기</small><b>${T.w}</b></div><div><small>썸 메뉴</small><b>${T.f}</b></div></div>
   <button class="btn gold" id="tNext" style="margin-top:12px">다음 사람</button></div>`;
@@ -390,51 +433,70 @@ $("#tGo").onclick=()=>{const v=$("#tName").value;if(v===""){toast("이름을 먼
   tWho=+v;ti=0;tPts=[0,0,0,0];$("#tWho").textContent=names[tWho];$("#tStart").hidden=true;$("#tPlay").hidden=false;tShow()};
 
 /* ===== 마음 선택 (첫인상 / 최종) ===== */
-let votes=load("votes",{first:{},final:{}}),round="first",sel=null,shown=false;
-const RULE={first:"<b>첫인상 선택</b> · 벙 시작할 때 진행해요. 폰을 한 명씩 돌려가며 <b>비밀로</b> 마음에 드는 한 사람을 골라요. 서로 고르면 매칭!",
-            final:"<b>최종 선택</b> · 벙이 끝날 때 진행해요. 오늘 밤 가장 마음이 간 한 사람을 <b>비밀로</b> 골라요. 서로 고르면 커플 탄생!"};
+const RULE={first:"<b>첫인상 선택</b> · 벙 시작할 때 각자 폰으로 <b>비밀 선택</b>! 마음에 드는 한 사람을 골라요. 서로 고르면 매칭!",
+            final:"<b>최종 선택</b> · 벙이 끝날 때 각자 폰으로 <b>비밀 선택</b>! 오늘 밤 가장 마음이 간 한 사람을 골라요. 서로 고르면 커플 탄생!"};
+const mine=()=>load("mine",{});
 const renderPick=()=>{
   $$(".round button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.r===round));
   $("#rRule").innerHTML=RULE[round];
-  const V=votes[round],v=$("#vName").value;
+  const D=done[round]||[],v=$("#vName").value;
   if(v===""){$("#pickArea").innerHTML="";}
-  else if(V[v]!==undefined){$("#pickArea").innerHTML=`<div class="secret"><div class="big">🔒 이미 선택 완료</div><p style="color:var(--mute);margin:6px 0 0">${esc(names[v])}님은 이번 라운드 선택을 마쳤어요.</p></div>`}
-  else{
+  else if(D.includes(+v)){$("#pickArea").innerHTML=`<div class="secret"><div class="big">🔒 이미 선택 완료</div><p style="color:var(--mute);margin:6px 0 0">${esc(names[v])}님은 이번 라운드 선택을 마쳤어요.</p></div>`}
+  else if(!$("#pickArea").dataset.v||$("#pickArea").dataset.v!==round+v){
+    $("#pickArea").dataset.v=round+v;
     $("#pickArea").innerHTML=`<p style="margin:14px 0 0;font-weight:700">${round==="first"?"첫인상이 가장 좋았던 사람은?":"오늘 밤, 마음이 간 사람은?"}</p>
     <div class="pick">${names.map((n,i)=>i==v?"":`<button data-j="${i}">${esc(n)}</button>`).join("")}<button class="none" data-j="-1">이번엔 선택하지 않을래요</button></div>
     <button class="btn pink" id="vOk" style="width:100%;margin-top:12px" disabled>💌 비밀 선택 완료</button>`;
     sel=null;
     $$("#pickArea .pick button").forEach(b=>b.onclick=()=>{$$("#pickArea .pick button").forEach(x=>x.classList.toggle("sel",x===b));sel=+b.dataset.j;$("#vOk").disabled=false});
-    $("#vOk").onclick=()=>{if(sel===null)return;V[v]=sel;save("votes",votes);toast("선택 완료! 폰을 다음 사람에게 넘겨주세요 💌");$("#vName").value="";sel=null;renderPick()};
+    $("#vOk").onclick=async()=>{
+      if(sel===null||busy)return;busy=true;$("#vOk").disabled=true;$("#vOk").textContent="보내는 중…";
+      const r=await store.post({a:"vote",round,voter:+v,target:sel}).catch(()=>({ok:false}));
+      busy=false;
+      if(r.ok){const m=mine();m[round]=+v;save("mine",m);toast(REMOTE?"선택 완료! 결과 공개를 기다려 주세요 💌":"선택 완료! 폰을 다음 사람에게 넘겨주세요 💌");$("#vName").value="";$("#pickArea").dataset.v="";refresh(true)}
+      else{toast(r.err==="dup"?"이미 선택한 이름이에요":"전송 실패! 다시 눌러주세요");$("#vOk").disabled=false;$("#vOk").textContent="💌 비밀 선택 완료";if(r.err==="dup")refresh(true)}
+    };
   }
-  const cnt=Object.keys(V).length;
-  $("#doneList").innerHTML=`<span style="border:0;background:none;padding-left:0">선택 완료 ${cnt}/${N}</span>`+names.map((n,i)=>`<span class="${V[i]!==undefined?"ok":""}">${V[i]!==undefined?"✓ ":""}${esc(n)}</span>`).join("");
-  if(shown)renderResult();else $("#result").innerHTML="";
+  const cnt=D.length;
+  $("#doneList").innerHTML=`<span style="border:0;background:none;padding-left:0">선택 완료 ${cnt}/${N}</span>`+names.map((n,i)=>`<span class="${D.includes(i)?"ok":""}">${D.includes(i)?"✓ ":""}${esc(n)}</span>`).join("");
+  if(votesRes)renderResult();
 };
 const renderResult=()=>{
-  const V=votes[round],cnt=Object.keys(V).length;
-  if(!cnt){$("#result").innerHTML='<p style="color:var(--mute);text-align:center;margin-top:14px">아직 선택한 사람이 없어요</p>';return}
-  const pairs=[];for(let i=0;i<N;i++)for(let j=i+1;j<N;j++)if(V[i]===j&&V[j]===i)pairs.push([i,j]);
-  const recv=names.map((n,i)=>({n,i,c:Object.values(V).filter(t=>t===i).length})).sort((a,b)=>b.c-a.c);
+  const V=votesRes[round]||{},keys=Object.keys(V);
+  if(!keys.length){$("#result").innerHTML='<p style="color:var(--mute);text-align:center;margin-top:14px">아직 선택한 사람이 없어요</p>';return}
+  const g=i=>V[i]===undefined?undefined:+V[i];
+  const pairs=[];for(let i=0;i<N;i++)for(let j=i+1;j<N;j++)if(g(i)===j&&g(j)===i)pairs.push([i,j]);
+  const recv=names.map((n,i)=>({n,i,c:keys.filter(k=>+V[k]===i).length})).sort((a,b)=>b.c-a.c);
   const title=round==="first"?"첫인상 매칭":"최종 커플 탄생";
   let h=`<h3 style="font-size:24px;text-align:center;margin:20px 0 6px">${round==="first"?"💘":"💍"} ${title}</h3>`;
   h+=pairs.length?pairs.map(([a,b],k)=>`<div class="couple" style="animation-delay:${k*.25}s">${esc(names[a])} <i>💞</i> ${esc(names[b])}</div>`).join(""):'<p style="text-align:center;color:var(--mute)">아쉽게도 서로 고른 사람이 없어요… 아직 기회는 남았어요!</p>';
-  h+=`<h3 style="font-size:20px;margin-top:18px">${round==="first"?"첫인상":"최종"} 인기 순위</h3><ol class="rank">${recv.filter(r=>r.c>0).map((r,k)=>`<li class="${r.c===recv[0].c?"top":""}"><span>${esc(r.n)}</span><b>${r.c}표</b></li>`).join("")||'<li style="color:var(--mute)">받은 표가 없어요</li>'}</ol>`;
-  const F=votes.first,L=votes.final;
-  const who=(t)=>t===undefined?"-":t===-1?"선택 안 함":esc(names[t]);
+  h+=`<h3 style="font-size:20px;margin-top:18px">${round==="first"?"첫인상":"최종"} 인기 순위</h3><ol class="rank">${recv.filter(r=>r.c>0).map(r=>`<li class="${r.c===recv[0].c?"top":""}"><span>${esc(r.n)}</span><b>${r.c}표</b></li>`).join("")||'<li style="color:var(--mute)">받은 표가 없어요</li>'}</ol>`;
+  const F=votesRes.first||{},L=votesRes.final||{};
+  const who=t=>t===undefined?"-":+t===-1?"선택 안 함":esc(names[+t]);
   h+=`<details style="margin-top:12px"><summary>누가 누구를 골랐을까? (전체 공개)</summary><ul class="list">${names.map((n,i)=>`<li><span>${esc(n)}</span><b>첫인상 ${who(F[i])}<br>최종 ${who(L[i])}</b></li>`).join("")}</ul></details>`;
   $("#result").innerHTML=h;
 };
-$$(".round button").forEach(b=>b.onclick=()=>{round=b.dataset.r;shown=false;$("#vName").value="";renderPick()});
-$("#vName").onchange=renderPick;
-$("#reveal").onclick=e=>confirm2(e.target,"결과 공개",()=>{shown=true;renderResult();toast("두구두구… 결과 공개!")});
-$("#hide").onclick=()=>{shown=false;$("#result").innerHTML=""};
-renderPick();
+$$(".round button").forEach(b=>b.onclick=()=>{round=b.dataset.r;$("#vName").value="";$("#pickArea").dataset.v="";renderPick()});
+$("#vName").onchange=()=>{$("#pickArea").dataset.v="";renderPick()};
+$("#reveal").onclick=async()=>{
+  const pin=$("#pin").value;if(!pin){toast("진행자 PIN을 입력해 주세요");return}
+  $("#reveal").textContent="불러오는 중…";
+  const r=await store.result(pin).catch(()=>({ok:false}));
+  $("#reveal").textContent="결과 공개";
+  if(!r.ok){toast(r.err==="pin"?"진행자 PIN이 맞지 않아요":"결과를 불러오지 못했어요");return}
+  votesRes=r.votes;renderResult();toast("두구두구… 결과 공개!")};
+$("#hide").onclick=()=>{votesRes=null;$("#result").innerHTML=""};
 
 /* ===== 진행자: 기록 초기화 ===== */
-$("#rFirst").onclick=e=>confirm2(e.target,"첫인상 기록 삭제",()=>{votes.first={};save("votes",votes);renderPick();toast("첫인상 기록을 지웠어요")});
-$("#rFinal").onclick=e=>confirm2(e.target,"최종 기록 삭제",()=>{votes.final={};save("votes",votes);renderPick();toast("최종 기록을 지웠어요")});
-$("#rType").onclick=e=>confirm2(e.target,"썸 유형 기록 삭제",()=>{tRes={};save("types",tRes);renderType();toast("썸 유형 기록을 지웠어요")});
+const reset=(what,msg)=>async()=>{const r=await store.post({a:"reset",pin:$("#pin").value,what}).catch(()=>({ok:false}));
+  if(!r.ok){toast(r.err==="pin"?"마음 선택 탭에 진행자 PIN을 먼저 입력해 주세요":"삭제에 실패했어요");return}
+  toast(msg);votesRes=null;$("#result").innerHTML="";refresh(true)};
+$("#rFirst").onclick=e=>confirm2(e.target,"첫인상 기록 삭제",reset("first","첫인상 기록을 지웠어요"));
+$("#rFinal").onclick=e=>confirm2(e.target,"최종 기록 삭제",reset("final","최종 기록을 지웠어요"));
+$("#rType").onclick=e=>confirm2(e.target,"썸 유형 기록 삭제",reset("type","썸 유형 기록을 지웠어요"));
+
+refresh(true);
+setInterval(()=>{if($("#p-pick").classList.contains("on")&&!document.hidden&&!busy)refresh(true)},12000);
 }
 </script>
 </body>
